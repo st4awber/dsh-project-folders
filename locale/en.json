@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PTC project-folders preset",
+    "description": "Adds a PTC-style preset that organizes the workspace by project: all files of one project stay together in one project folder inside the current workspace, different projects use different folders, and no files are saved directly in the workspace root."
+  }
+}

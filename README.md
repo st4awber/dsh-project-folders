@@ -1,0 +1,240 @@
+# dsh-project-folders
+
+**PTC 项目文件夹模式** — 一个面向 DeepSeek Harness（DSH）的插件包（bundle）：自带一个与内置 PTC 模式同构的 Agent 预设 `ptc-workspace`，用来**按项目整理工作区文件夹**。
+
+> **一个项目 = 工作区内的一个文件夹。** 同一项目的文档、代码、图片、表格、下载、素材、日志、临时文件，都直接保存进同一个项目文件夹；不同项目使用不同文件夹；不在工作区根目录直接创建、写入、修改或下载文件。
+>
+> 本仓库是 **DSH 插件（bundle）**，不是 Skill 包；它通过 `package.json` 的 `dsh.bundle` 声明预设、隔离文件服务和工具绑定。
+
+## 功能特性
+
+- **按项目分文件夹，不按文件类型拆顶层目录**：项目 A 的 `plan.md`、`行程.xlsx`、`地图.png`、`app.py`、`bundle.zip` 全部保存在 `<workspace>/项目A/` 内。
+- **同一项目复用同一文件夹**：同一会话切回旧项目，或不同会话运行同名项目，都复用已有文件夹。
+- **同一会话可运行多个项目**：开始新项目时再次声明项目名即可切换，旧项目文件留在原处。
+- **文件工具自动定位保存位置**：原生 `write` / `edit` / `apply_patch` 经隔离 `fs` 包装后自动定位到当前项目，并返回真实路径；裸文件名 `read` / `edit` 可按当前项目查找。
+- **根目录守卫兜底**：`pwsh` / `bash` / `run_code` 直接写到工作区根目录的新文件或被修改的根级旧文件，在工具返回前移入当前项目文件夹，并在结果中给出新路径。
+- **下载保存到项目内**：PTC 新绑定 `tools.download_file({ url, file_path?, overwrite? })`，只允许保存到当前工作区内，默认进入当前项目文件夹。
+- **与内置 PTC 同构**：逐项复制 PTC 的插件组成、persona、工具和运行时配置；仅将 `tool-fs` 放进独立 `fs` 隔离组并额外挂载本插件。内置 `ptc` 预设保持原样。
+
+## 环境要求与兼容性
+
+- 适用于 DeepSeek Harness Desktop；`engines.dsh` 为 `^0.3.0-rc.1`。
+- 已在 DSH Desktop `0.3.0-rc.2` 的真实运行环境验证，25 项离线集成检查通过。
+
+## 安装
+
+### 从 GitHub 安装 bundle
+
+在 DSH 插件管理中将本仓库作为 bundle 安装：
+
+```text
+https://github.com/st4awber/dsh-project-folders
+```
+
+或先克隆到本地后安装本地目录：
+
+```sh
+git clone https://github.com/st4awber/dsh-project-folders.git
+```
+
+安装完成后，打开 DSH 的「新会话」，在模式下拉框中选择 **PTC 项目文件夹**（预设 id：`ptc-workspace`）。
+
+> 安装或修改插件后建议重启 DSH / 重新加载 profile；已打开的旧会话不会自动切换预设，请新建会话。
+
+### 从源码打包
+
+```sh
+git clone https://github.com/st4awber/dsh-project-folders.git
+cd dsh-project-folders
+npm pack --pack-destination dist
+```
+
+产物为 `dist/dsh-project-folders-<version>.tgz`，可用于本地/手动安装或附加到 GitHub Releases。
+
+## 使用
+
+1. 新建会话，选择 **PTC 项目文件夹**。
+2. 正常提任务；模型会在写文件前通过 PTC SDK 声明项目：
+
+```js
+const project = await tools.use_project({ name: '旅行计划' })
+// {
+//   name: '旅行计划',
+//   folder: '旅行计划',
+//   path: '<workspace>/旅行计划',
+//   relativePath: '旅行计划',
+//   created: true
+// }
+```
+
+3. 之后模型在 PTC 程序里照常使用 `tools.write` / `tools.read` / `tools.edit` / `tools.apply_patch` / `tools.pwsh` / `tools.bash` 等原生绑定，例如：
+
+```js
+await tools.write({ file_path: 'plan.md', content: '# 旅行计划\n' })
+await tools.write({ file_path: '行程.xlsx', content: '...' })
+await tools.write({ file_path: 'assets/地图.png', content: '...' })
+
+const download = await tools.download_file({
+  url: 'https://example.com/files/guide.pdf',
+  file_path: 'assets/guide.pdf',
+})
+```
+
+实际保存结构：
+
+```text
+<workspace>/
+└─ 旅行计划/                 ← 一个项目文件夹，混合文件类型放在一起
+   ├─ plan.md
+   ├─ 行程.xlsx
+   └─ assets/
+      ├─ 地图.png
+      └─ guide.pdf
+```
+
+开始另一个项目：
+
+```js
+await tools.use_project({ name: '网站改版' })
+await tools.write({ file_path: 'index.html', content: '<h1>Site</h1>' })
+```
+
+`网站改版` 成为当前会话的激活项目；`旅行计划` 的文件留在原处。再次 `use_project({ name: '旅行计划' })` 会复用原来的文件夹（`created: false`）。另一个会话运行同名 `旅行计划` 同样复用该文件夹。
+
+### `use_project({ name })`
+
+- **输入**：`name: string` — 简短、稳定的项目名。
+- **行为**：把项目名规范化为安全的单层文件夹名，在当前工作区根目录创建或复用该文件夹，并把它设为该会话的激活项目。
+- **返回**：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `name` | `string` | 请求的项目显示名 |
+| `folder` | `string` | 实际项目文件夹名（匹配已有文件夹的大小写） |
+| `path` | `string` | 项目文件夹真实绝对路径 |
+| `relativePath` | `string` | 相对工作区的项目文件夹名 |
+| `created` | `boolean` | `true` 表示新建；`false` 表示复用已有项目文件夹 |
+
+### `download_file({ url, file_path?, overwrite? })`
+
+- 支持 HTTP(S) GET，跟随重定向；默认超时 300 秒，超过 256 MiB 不会写入。
+- 只允许保存到当前工作区；显式指向工作区外的目标会报错。
+- 省略 `file_path` 时按 `Content-Disposition`、URL 文件名、`Content-Type` 推导文件名和缺失扩展名，存入当前激活项目文件夹。
+- 裸文件名存入当前激活项目文件夹；工作区内不存在的首段子路径（如 `assets/guide.pdf`）嵌套到当前项目内；显式已存在的 `项目文件夹/文件名` 保持原位置。
+- 默认不覆盖：重名生成 `name (2).ext`；传 `overwrite: true` 才替换同名文件。
+
+返回对象：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `path` | `string` | 最终绝对路径 |
+| `relativePath` | `string` | 相对工作区路径，首段为项目文件夹 |
+| `project` | `string` | 接收该文件的顶层项目文件夹 |
+| `bytes` | `integer` | 写入字节数 |
+| `url` | `string` | 跟随重定向后的最终 URL |
+| `status` | `integer` | HTTP 状态码 |
+| `redirected` | `boolean` | 保存位置是否被调整到项目文件夹、嵌套到项目内或被重命名 |
+
+## 路径解析与保存规则
+
+隔离 `fs` 包装只调整当前工作区范围内的路径：
+
+| 目标路径形式 | 行为 |
+|---|---|
+| 裸文件名 / 工作区根目录单层文件，如 `plan.md` | → `<workspace>/<激活项目>/plan.md` |
+| 已存在的工作区根级目录（列举/读取项目文件夹） | 保持原目录 |
+| 首段等于激活项目文件夹名，如 `旅行计划/src/util.py` | 保持 |
+| 显式已存在的工作区顶层文件夹，如 `plugins/已有项目/config.json` | 保持，不改写到当前项目里 |
+| 未声明项目时的显式嵌套路径 | 保持显式路径；提示词要求先声明项目 |
+| 激活项目内尚不存在的新相对子路径，如 `assets/logo.png`、`源代码/demo/main.py` | 放进 `<workspace>/<激活项目>/<相对路径>`，不在根目录新建顶层文件夹 |
+| 工作区外绝对路径（`write`/`edit` 等） | 不静默改写，交给宿主文件系统策略处理；`download_file` 会直接报错 |
+| 已存在的根级历史文件 | 不会被移动；本模式按项目文件夹语义解析裸文件名，历史根文件请先在其它模式或显式项目路径中处理 |
+
+若模型尚未调用 `use_project`，裸文件名会保存到工作区的兜底文件夹 `未命名项目/`，仍不会落在工作区根目录。
+
+## 工作原理
+
+```mermaid
+flowchart TD
+    A["新预设 ptc-workspace<br/>(完整复制内置 PTC 插件列表)"]
+    A --> B["persona / agent-instructions / time-context / ..."]
+    A --> C["tool-fs 隔离组<br/>isolate: { fs: true }"]
+    C --> D["原生 @deepseek-ai/dsh-tool-fs<br/>read / write / edit / apply_patch"]
+    C --> E["dsh-project-folders"]
+    E --> F["provide('fs', projectFs)<br/>按激活项目调整保存位置"]
+    D --> F
+    E --> G["tools.use_project"]
+    E --> H["tools.download_file"]
+    E --> I["tools/pre-execute + post-execute<br/>根目录快照与移入项目文件夹"]
+```
+
+1. **预设声明**：`cordis.patch.yml` 插入 `preset-ptc-workspace`（id `ptc-workspace`），逐项复制内置 `ptc` 的插件列表；把 `@deepseek-ai/dsh-tool-fs` 与 `dsh-project-folders` 放进一个 `isolate: { fs: true }` 的 `cordis:group`。
+2. **隔离 `fs` 包装**：插件从根上下文取得真实 Host FileSystem，通过 `ctx.provide('fs', projectFs)` 为该组提供 Proxy facade；只重写 `resolve()`，按当前激活项目调整工作区路径，并把其余方法绑定到真实 `fs`。因此原生文件工具及 PTC 内部绑定无需改写。
+3. **会话项目状态**：`use_project` 将激活项目存入当前会话状态与工作区当前项目表；每次工具 `pre-execute` 时同步该会话的激活项目，让只拿到 `cwd` 的 `fs.resolve()` 获取当前项目。
+4. **根目录守卫**：预设作用域监听 `tools/pre-execute` 与 `tools/post-execute`，快照工作区根目录的普通文件。工具执行期间新出现或被修改的根级文件被移入当前项目文件夹，并在工具结果后追加 `[project-folders]` 提示；覆盖 shell 重定向、`curl -o`、Node 直接 `writeFile` 等绕过文件工具的场景。
+5. **系统提示词策略**：`project-folders:policy` 段落说明按项目整理文件夹、先调用 `use_project`、文件工具与 shell 的正确用法，以及切换项目/跨会话复用规则。
+
+详细设计与边界见 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)。
+
+## 与内置 PTC 的对照
+
+`ptc-workspace` 复制内置 `ptc` 的全部插件组成：persona、agent-instructions、time-context、tool-bash/pwsh（按平台启用）、tool-fs、tool-fs-search、tool-jobs、tool-schedule、skill-filesystem、tool-skill、goal 命令/工具、planning、compaction、delegation（子智能体/fork）、ask-user、todo、web、tool-registry-ptc、present、tool-document、plugin-manager 等。
+
+差异仅在于：
+
+- `tool-fs` 移入 `project-folders-fs` 隔离组，并与 `dsh-project-folders` 同组；
+- 新增 `use_project` 与 `download_file` 两个 PTC SDK 绑定；
+- 新项目文件夹提示段与根目录守卫。
+
+内置 `ptc` 预设不被修改，默认预设选择也不被修改。
+
+## 项目结构
+
+```text
+.
+├─ package.json                # DSH bundle 清单、engines、npm 元数据
+├─ cordis.patch.yml            # 新预设声明（完整 PTC 插件列表 + 隔离 fs 组）
+├─ lib/
+│  ├─ index.js                 # Host 插件：fs 包装、use_project、download_file、根守卫、策略提示
+│  └─ folders.js               # 项目路径/文件名校验与下载命名辅助函数
+├─ locale/{zh,en}.json         # 插件市场本地化标题与描述
+├─ icon.svg                    # 插件图标
+├─ docs/ARCHITECTURE.md        # 设计、路径规则、状态与边界
+├─ verify/integration.mjs      # 真实 Cordis + LocalFileSystem + stock tool-fs 集成测试
+├─ README.md
+├─ CHANGELOG.md
+├─ CONTRIBUTING.md
+└─ LICENSE                     # MIT
+```
+
+## 开发与测试
+
+集成测试使用真实 Cordis 运行时、真实 `LocalFileSystem`、真实 `@deepseek-ai/dsh-tool-fs` 与本插件，不调用模型、不访问外网（下载测试使用 `127.0.0.1` 回环 HTTP 服务器）。
+
+前提：本机已安装 DSH，并定位到其 `@deepseek-ai/dsh` 包目录，设置 `DSH_INSTALL_DIR`。
+
+```powershell
+$env:DSH_INSTALL_DIR = "<DSH install dir>\node_modules\@deepseek-ai\dsh"
+$env:ELECTRON_RUN_AS_NODE = "1"
+& $env:DSH_NODE_EXECUTABLE ".\verify\integration.mjs"
+```
+
+当前测试共 25 项，覆盖项目创建、混合文件类型同目录、裸名读写编辑、项目内相对子路径、已有顶层目录保留、`apply_patch`、同一会话切换/切回项目、不同会话同名复用/异名隔离、`download_file` 各路径与错误、根目录守卫对新建与旧文件修改的处理。
+
+## 已知边界
+
+- 这是**工作区文件夹整理策略插件**，不是操作系统级沙箱。显式指向工作区外的 `write`/`edit` 路径不被改写，由宿主权限策略决定；`download_file` 只允许工作区内目标。
+- 项目身份基于**项目名**；跨会话复用需要相同项目名，区分项目需要不同项目名。项目文件夹本身是事实来源，不维护额外别名或元数据。
+- 工作区根目录已有历史文件不会被自动整理；本模式下根级名称按当前项目文件夹语义解析。
+- `run_code` 内直接用 Node API 在根目录写文件时，文件在程序执行期间暂存于根目录，外层 `run_code` 结束后由守卫移入项目文件夹并提示；程序中途如需读取请直接用项目内路径写入。
+- 激活项目状态保存在 Host 进程内存中；宿主重启或会话恢复后，模型应按策略重新调用 `use_project`。未声明时保存到 `未命名项目/`。
+- 同一工作区多个会话并发交叉写入时，`fs.resolve` 只看到公共 `cwd`，归属以每次调用 `pre-execute` 同步的会话项目为准；极端并发冲突时以实际返回路径为准。
+- `download_file` 仅支持 HTTP(S) GET，响应整体读入内存后写入（上限 256 MiB），不处理登录态、代理或客户端证书等特殊场景。
+
+## 许可
+
+[MIT](./LICENSE) © 2026 st4awber
+
+## 贡献
+
+欢迎提交 Issue 和 Pull Request。修改后请运行 `verify/integration.mjs`，并说明测试环境的 DSH 版本与操作系统。详见 [CONTRIBUTING.md](./CONTRIBUTING.md)。

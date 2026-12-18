@@ -1,0 +1,55 @@
+{
+  "name": "dsh-project-folders",
+  "version": "1.2.0",
+  "description": "PTC project-folders preset: identical PTC tool pipeline, with one folder per project inside the current workspace for all file types and no files saved directly in the workspace root.",
+  "license": "MIT",
+  "author": "st4awber",
+  "homepage": "https://github.com/st4awber/dsh-project-folders#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/st4awber/dsh-project-folders.git"
+  },
+  "bugs": {
+    "url": "https://github.com/st4awber/dsh-project-folders/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "agent-preset",
+    "ptc",
+    "workspace",
+    "project-folder",
+    "workspace-organization"
+  ],
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./folders": "./lib/folders.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "locale",
+    "docs",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

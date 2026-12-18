@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Packed artifacts (attach release tarballs instead of committing them)
+dist/
+*.tgz
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Logs / caches
+*.log
+__pycache__/
+.pytest_cache/
