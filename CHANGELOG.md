@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-26
+
+### Added
+
+- One bundle now provides **two presets** that share the same project-folder implementation:
+  - `ptc-workspace` / **PTC 项目文件夹** — mirrors the shipped PTC preset (updated against DSH `0.3.0-rc.5`).
+  - `standard-folders` / **标准项目文件夹** — mirrors the shipped standard preset of DSH `0.3.0-rc.5` (direct tool calls, workflow tools enabled, `tool-cordis`).
+- Mode-aware system prompt policy selected by per-preset `config.mode` (`ptc` uses `tools.*` / `run_code` wording; `standard` uses direct tool names).
+- Integration check for both policy flavors; total 26 checks.
+
+### Changed
+
+- Raised `engines.dsh` to `^0.3.0-rc.5`.
+- PTC preset's `skill-filesystem` path expression synced with the rc.5 shipped preset.
+- Documentation now covers both presets in one repository and one plugin package.
+
+### Removed
+
+- Separate `dsh-standard-project-folders` plugin/repository; standard mode now lives in this single bundle.
+
 ## [1.2.0] - 2026-12-19
 
 ### Changed
@@ -40,4 +60,5 @@ All notable changes to this project are documented here. The format follows [Kee
 - `tools/pre-execute` / `tools/post-execute` root-directory guard for shell and direct Node writes.
 - Workspace policy system prompt section and 17 offline integration checks.
 
+[1.3.0]: https://github.com/st4awber/dsh-project-folders/releases/tag/v1.3.0
 [1.2.0]: https://github.com/st4awber/dsh-project-folders/releases/tag/v1.2.0

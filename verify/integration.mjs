@@ -74,7 +74,7 @@ try {
 
   // Mirror the preset group: isolate fs for this preset subtree only.
   const iso = root.isolate('fs')
-  fiberPlugin = iso.plugin(projectFoldersPlugin)
+  fiberPlugin = iso.plugin(projectFoldersPlugin, { mode: 'ptc' })
   await fiberPlugin
   fiberToolFs = iso.plugin(toolFs, {
     read: true, readImage: false, write: true, edit: true, applyPatch: true,
@@ -85,7 +85,7 @@ try {
   const projectFs = iso.get('fs')
   assert.notEqual(projectFs, realFs, 'isolated fs wrapper shadows host fs inside the group')
   for (const name of ['use_project', 'download_file', 'read', 'write', 'edit', 'apply_patch']) assert.ok(registered.has(name), `${name} registered`)
-  assert.ok(sections.some(s => s.name === 'project-folders:policy' && s.text.includes('use_project') && s.text.includes('项目')), 'project policy section registered')
+  assert.ok(sections.some(s => s.name === 'project-folders:policy' && s.text.includes('tools.use_project') && s.text.includes('tools.download_file') && s.text.includes('run_code') && s.text.includes('项目')), 'PTC-mode project policy section registered')
   ok('preset-scoped plugin activates beside stock tool-fs in real Cordis')
 
   const signal = new AbortController().signal
@@ -324,6 +324,20 @@ try {
   // --- Step 13: fallback project folder constant for undeclared projects
   assert.equal(DEFAULT_PROJECT_FOLDER, '未命名项目')
   ok('fallback project folder constant is defined for undeclared projects')
+
+  // --- Step 14: standard-mode preset config selects direct-tool policy wording
+  const stdRoot = new cordis.Context()
+  const stdSections = []
+  stdRoot.provide('tools', { register() { return () => {} }, guard() { return () => {} } })
+  stdRoot.provide('systemPrompt', { section(section) { stdSections.push(section); return () => {} }, getSectionOrder() { return 800 }, tools() { return () => {} } })
+  stdRoot.provide('workingDirectory', { get() { return ws }, async ensure() { return ws } })
+  new LocalFileSystem(stdRoot, { cwd: ws, diffBasisMaxBytes: 10 * 1024 * 1024 })
+  const stdIso = stdRoot.isolate('fs')
+  const stdFiber = stdIso.plugin(projectFoldersPlugin, { mode: 'standard' })
+  await stdFiber
+  assert.ok(stdSections.some(s => s.name === 'project-folders:policy' && s.text.includes('`use_project({') && s.text.includes('`download_file({') && !s.text.includes('tools.') && !s.text.includes('run_code')), 'standard-mode policy uses direct tool names')
+  try { await stdFiber.dispose?.() } catch { /* ignore */ }
+  ok('mode-aware policy: standard preset config gets direct-tool wording')
 
   console.log(`\nAll ${checks.length} integration checks passed.`)
 } finally {

@@ -1,7 +1,7 @@
 {
   "name": "dsh-project-folders",
-  "version": "1.2.0",
-  "description": "PTC project-folders preset: identical PTC tool pipeline, with one folder per project inside the current workspace for all file types and no files saved directly in the workspace root.",
+  "version": "1.3.0",
+  "description": "One DSH plugin bundle providing two project-folders presets — PTC (PTC 项目文件夹) and Standard (标准项目文件夹) — that organize files into project folders inside the current workspace for all file types and keep the workspace root clean.",
   "license": "MIT",
   "author": "st4awber",
   "homepage": "https://github.com/st4awber/dsh-project-folders#readme",
@@ -19,6 +19,7 @@
     "dsh-bundle",
     "agent-preset",
     "ptc",
+    "standard-mode",
     "workspace",
     "project-folder",
     "workspace-organization"
@@ -44,7 +45,7 @@
     "README.md"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.3.0-rc.5"
   },
   "dsh": {
     "manifestVersion": 1,

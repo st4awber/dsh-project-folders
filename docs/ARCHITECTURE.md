@@ -1,16 +1,16 @@
 # Architecture & Design Notes
 
-This document explains how `dsh-project-folders` keeps files organized in project folders inside DSH's PTC preset.
+This document explains how `dsh-project-folders` keeps files organized in project folders inside DSH, for both the **PTC** and **standard** presets.
 
 ## 1. What gets installed
 
-The npm package is a standard DSH **bundle**:
+The npm package is a standard DSH **bundle** providing two Agent presets from one plugin:
 
 ```json
 {
   "name": "dsh-project-folders",
   "type": "module",
-  "engines": { "dsh": "^0.3.0-rc.1" },
+  "engines": { "dsh": "^0.3.0-rc.5" },
   "dsh": {
     "manifestVersion": 1,
     "bundle": { "patch": "./cordis.patch.yml" }
@@ -18,13 +18,20 @@ The npm package is a standard DSH **bundle**:
 }
 ```
 
-`cordis.patch.yml` inserts one preset declaration, `preset-ptc-workspace`, with id `ptc-workspace` and display name `PTC 项目文件夹`. Its plugin list mirrors the shipped `ptc` preset at DSH `0.3.0-rc.2`; the only structural differences are:
+`cordis.patch.yml` inserts two preset declarations under one `- insert:`:
+
+| Row id | Preset id | Display name | Order | Mirrors |
+|---|---|---|---|---|
+| `preset-ptc-workspace` | `ptc-workspace` | PTC 项目文件夹 | 6 | shipped `ptc.patch.yml` |
+| `preset-standard-folders` | `standard-folders` | 标准项目文件夹 | 7 | shipped `standard.patch.yml` |
+
+For each preset the plugin list is copied from the corresponding shipped preset at DSH `0.3.0-rc.5`. The only structural differences per preset are:
 
 - `@deepseek-ai/dsh-tool-fs` is moved into a `cordis:group` with `isolate: { fs: true }`;
-- `dsh-project-folders` is mounted in the same group;
-- `skill-filesystem.customSkillDirs` resolves the built-in agent-preset skills portably (via `DSH_INSTALL_DIR` when present, otherwise `createRequire(baseUrl)`).
+- `dsh-project-folders` is mounted in the same group with `config.mode` set to `ptc` or `standard`;
+- the custom presets declare `name` and `description` for the mode picker.
 
-Nothing here modifies the shipped `ptc` preset or the profile's selected default.
+Everything else is preserved: PTC includes `tool-registry-ptc` with `workflow-ptc` / `tool-workflow` disabled; standard includes `tool-cordis` with `workflow-ptc` / `tool-workflow` enabled. The shipped `ptc` / `standard` presets and the profile's selected default are untouched.
 
 ## 2. Project model
 
@@ -47,10 +54,11 @@ Nothing here modifies the shipped `ptc` preset or the profile's selected default
 
 ## 3. Host plugin lifecycle and state
 
-`lib/index.js` exports `name`, `inject: ['tools', 'systemPrompt', 'workingDirectory']`, and `apply(ctx)`.
+`lib/index.js` exports `name`, `inject: ['tools', 'systemPrompt', 'workingDirectory']`, and `apply(ctx, config)`.
 
 Inside `apply`:
 
+- `mode` comes from `config.mode` (`'standard'` selects direct-tool wording; anything else defaults to `'ptc'`). It only affects the policy prompt text.
 - `realFs` is obtained from `ctx[Symbol.for('cordis.root')].fs` (the Host filesystem service).
 - `sessionProjects`: `WeakMap<Session, { name, folder }>` — each conversation's active project.
 - `workspaceProjects`: `Map<workspaceKey, { name, folder }>` — most recently synchronized project for a workspace; used by `fs.resolve()` which receives only `cwd`.
@@ -58,7 +66,7 @@ Inside `apply`:
 
 ### 3.1 `tools/pre-execute`
 
-For each tool execution (outer `run_code`, nested PTC bindings, or direct file tools):
+For each tool execution (PTC outer `run_code` / nested bindings, or standard direct tools):
 
 1. Resolve the calling session's current workspace with `ctx.workingDirectory.get(session)`.
 2. If the session has an active project, copy it to `workspaceProjects` so the upcoming tool body uses the correct project in `fs.resolve()`.
@@ -91,7 +99,7 @@ Because stock `tool-fs` calls `files.fs.resolve(path, resolveOptions)` for read/
 
 ## 5. `use_project` tool
 
-Parameters: `{ name: string }` (required, non-empty after normalization).
+Registered once per preset instance (PTC exposes it as `tools.use_project` through the PTC registry; standard exposes it directly as `use_project`). Parameters: `{ name: string }` (required, non-empty after normalization).
 
 Execution:
 
@@ -104,11 +112,9 @@ Execution:
 - Update `sessionProjects` and `workspaceProjects`.
 - Return `{ name, folder, path, relativePath, created }`.
 
-The PTC SDK binding is exposed automatically as `tools.use_project`.
-
 ## 6. `download_file` tool
 
-Parameters: `{ url: string, file_path?: string, overwrite?: boolean }`.
+Registered once per preset instance (PTC: `tools.download_file`; standard: direct `download_file`). Parameters: `{ url: string, file_path?: string, overwrite?: boolean }`.
 
 - Requires `http://` or `https://`; uses global `fetch` with `redirect: 'follow'`, caller abort signal combined with a 300 s timeout (`AbortSignal.any` / `AbortSignal.timeout`).
 - Rejects non-2xx status and responses over 256 MiB (declared `content-length` or actual bytes).
@@ -123,15 +129,20 @@ Parameters: `{ url: string, file_path?: string, overwrite?: boolean }`.
 
 ## 7. System prompt policy
 
-A `project-folders:policy` section is registered at PTC-only order + 1. It states in Chinese:
+A `project-folders:policy` section is registered at prompt order 801. The text depends on `config.mode`:
+
+- **PTC mode** references the SDK bindings `tools.use_project({...})`, `tools.download_file({...})`, `tools.pwsh` / `tools.bash` and `run_code`.
+- **Standard mode** references the direct tools `use_project({...})`, `download_file({...})`, `pwsh` / `bash`.
+
+Both variants tell the model:
 
 - files are organized into project folders, not split by file type;
 - one project = one folder under current workspace, all file kinds together;
 - same project name reuses across sessions; different projects use different names;
-- call `tools.use_project` before every project/task and when switching;
+- declare/switch the project before every project/task and when switching;
 - use bare/project-relative paths or explicit returned folder path;
-- use `tools.download_file` for downloads;
-- shell/Node writes must target the project folder; root guard moves root-level files afterward;
+- use `download_file` for downloads;
+- shell/script writes must target the project folder; root guard moves root-level files afterward;
 - use real returned paths for presentation and follow-up edits.
 
 ## 8. Cross-platform notes
@@ -139,7 +150,7 @@ A `project-folders:policy` section is registered at PTC-only order + 1. It state
 - Code uses only Node built-ins (`node:fs/promises`, `node:path`) and standard Web APIs (`fetch`, `AbortSignal`, `URL`).
 - `workspaceKey` lowercases paths only on `process.platform === 'win32'`; other platforms use the resolved path as-is.
 - Paths are handled with `path.sep` / `path.relative`.
-- The preset enables `bash` on non-Windows hosts and `pwsh` on Windows (same conditional as shipped PTC).
+- Both presets enable `bash` on non-Windows hosts and `pwsh` on Windows (same conditional as shipped presets).
 - Integration tests run offline against a real DSH installation; set `DSH_INSTALL_DIR` to `<...>/node_modules/@deepseek-ai/dsh` before running `verify/integration.mjs`.
 
 ## 9. Boundary and concurrency caveats
@@ -147,6 +158,6 @@ A `project-folders:policy` section is registered at PTC-only order + 1. It state
 - Not an OS-level sandbox: explicit outside-workspace absolute paths passed to `write`/`edit` are not rewritten; host file policy decides. `download_file` alone hard-rejects outside targets.
 - Existing root-level legacy files are not auto-moved; bare root names are interpreted through project-folder semantics.
 - Host in-memory state can be lost on restart; the prompt requires calling `use_project` at task/project start. Without declaration, root-level files go to `未命名项目/`.
-- `projectFs.resolve` sees only the workspace `cwd`, so concurrent tool calls from multiple sessions with different active projects rely on the last `pre-execute` synchronization; normal sequential usage (including switching projects within one PTC program) is deterministic. Actual returned paths are authoritative.
+- `projectFs.resolve` sees only the workspace `cwd`, so concurrent tool calls from multiple sessions with different active projects rely on the last `pre-execute` synchronization; normal sequential usage (including switching projects within one session) is deterministic. Actual returned paths are authoritative.
 - Root watcher snapshots only regular files directly in workspace root; files created in subdirectories are untouched.
 - `download_file` buffers the response in memory; HTTP(S) GET only, no authentication/cookie/proxy handling beyond process environment.

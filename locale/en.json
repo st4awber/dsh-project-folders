@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "PTC project-folders preset",
-    "description": "Adds a PTC-style preset that organizes the workspace by project: all files of one project stay together in one project folder inside the current workspace, different projects use different folders, and no files are saved directly in the workspace root."
+    "title": "Project-folders presets (PTC + Standard)",
+    "description": "One plugin providing two presets that organize the workspace by project: PTC 项目文件夹 and 标准项目文件夹. All files of one project stay together in one project folder inside the current workspace, different projects use different folders, and no files are saved directly in the workspace root."
   }
 }
